@@ -30,6 +30,8 @@ MODEL_PATH = BASE / "model" / "fruit_model.tflite"
 LABELS_PATH = BASE / "model" / "labels.json"
 STATIC = BASE / "app" / "static"
 MAX_BYTES = 8 * 1024 * 1024  # 8 MB
+# ছবির চারপাশের ৬ pixel-এর কত অংশ সাদা/হালকা হতে হবে (Fruits-360-এর সব ছবিতে ≥ 0.54)
+BG_MIN_WHITE = 0.30
 
 # ---- মডেল একবারই লোড হয় (server চালু হওয়ার সময়) ----
 meta = json.loads(LABELS_PATH.read_text(encoding="utf-8"))
@@ -54,8 +56,20 @@ app = FastAPI(title="Fruit Variety Classifier", version="1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
-def preprocess(raw: bytes) -> np.ndarray:
-    """ছবিকে training-এর মতো বানানো: RGB, সাদা background দিয়ে square, 100x100, 0–255 float."""
+def border_white_ratio(img: Image.Image) -> float:
+    """আসল ছবির (padding ছাড়া) চারপাশের ৬ pixel-এর কত অংশ প্রায়-সাদা।
+    Fruits-360-এ ফল সবসময় সাদা background-এ; মানুষ/ঘর/রাস্তার ছবিতে কিনারা প্রায় কখনো সাদা না।"""
+    a = np.asarray(img.convert("RGB").resize((100, 100)), dtype=np.int16)
+    ring = np.ones((100, 100), bool)
+    ring[6:-6, 6:-6] = False
+    px = a[ring]
+    whiteish = (px.min(axis=1) > 200) & ((px.max(axis=1) - px.min(axis=1)) < 40)
+    return float(whiteish.mean())
+
+
+def preprocess(raw: bytes):
+    """ছবিকে training-এর মতো বানানো: RGB, সাদা background দিয়ে square, 100x100, 0–255 float.
+    সাথে background-এর সাদা অংশের অনুপাতও ফেরত দেয়।"""
     img = Image.open(io.BytesIO(raw))
     img = ImageOps.exif_transpose(img)          # মোবাইলের ছবি ঘুরে থাকলে ঠিক করা
     if img.mode in ("RGBA", "LA", "P"):
@@ -63,11 +77,12 @@ def preprocess(raw: bytes) -> np.ndarray:
         bg = Image.new("RGBA", img.size, (255, 255, 255, 255))
         img = Image.alpha_composite(bg, img)
     img = img.convert("RGB")
+    bg_white = border_white_ratio(img)
     side = max(img.size)                         # Fruits-360-এর মতো সাদা square canvas-এ মাঝখানে বসানো
     canvas = Image.new("RGB", (side, side), (255, 255, 255))
     canvas.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
     canvas = canvas.resize(IMG_SIZE, Image.BILINEAR)
-    return np.asarray(canvas, dtype=np.float32)[None, ...]   # (1, 100, 100, 3); Rescaling মডেলের ভেতরেই
+    return np.asarray(canvas, dtype=np.float32)[None, ...], bg_white   # (1,100,100,3); Rescaling মডেলের ভেতরেই
 
 
 def pretty(name: str) -> str:
@@ -94,7 +109,7 @@ async def predict(file: UploadFile = File(...)):
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "ছবি 8 MB-এর বেশি বড়")
     try:
-        x = preprocess(raw)
+        x, bg_white = preprocess(raw)
     except Exception:
         raise HTTPException(400, "এটা ছবি ফাইল না, বা পড়া যাচ্ছে না")
 
@@ -103,21 +118,32 @@ async def predict(file: UploadFile = File(...)):
     interpreter.invoke()
     probs = interpreter.get_tensor(PROB_IDX)[0].astype(float)
 
-    # ছবির feature সবচেয়ে কাছের variety-centroid থেকে কত দূরে (cosine distance)
-    supported, ood_score = True, None
+    # পরীক্ষা ১: ছবির feature সবচেয়ে কাছের variety-centroid থেকে কত দূরে (cosine distance)
+    ood_score, reason = None, None
     if CENTROIDS is not None:
         f = interpreter.get_tensor(FEAT_IDX)[0].astype(np.float32)
         f = f / (np.linalg.norm(f) + 1e-8)
         ood_score = float(1 - (CENTROIDS @ f).max())
-        supported = ood_score <= OOD_THR
+        if ood_score > OOD_THR:
+            reason = "unknown"
+    # পরীক্ষা ২: background — মানুষ, ঘর, রাস্তা ইত্যাদির ছবিতে চারপাশ সাদা থাকে না
+    if bg_white < BG_MIN_WHITE:
+        reason = reason or "background"
+    supported = reason is None
+    messages = {
+        "unknown": "This doesn't look like one of the 26 supported apple / pear / grape varieties.",
+        "background": "This doesn't look like a single fruit on a plain white background "
+                      "(people, rooms, outdoor scenes and busy backgrounds are not supported).",
+    }
     ms = (time.perf_counter() - t0) * 1000
 
     top = np.argsort(probs)[::-1][:3]
     best = int(top[0])
     return {
         "supported": supported,
-        "message": None if supported else
-            "This doesn't look like one of the 26 supported apple / pear / grape varieties.",
+        "reason": reason,
+        "message": messages.get(reason),
+        "background_white": round(bg_white, 3),
         "ood_score": None if ood_score is None else round(ood_score, 4),
         "ood_threshold": None if OOD_THR is None else round(OOD_THR, 4),
         "prediction": pretty(CLASSES[best]),
