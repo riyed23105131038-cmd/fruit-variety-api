@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fruit Variety Classifier — Deep Learning</title>
+<style>
+  :root{
+    --bg:#f6f4ef; --card:#ffffff; --ink:#1f2a24; --muted:#6b756f; --line:#e6e2d8;
+    --accent:#2f7d4f; --accent-soft:#e3f1e8; --warn:#b5651d; --radius:16px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+  header{padding:40px 20px 8px;text-align:center}
+  .tag{display:inline-block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);padding:4px 10px;border-radius:999px;font-weight:600}
+  h1{font-size:clamp(26px,4vw,40px);margin:14px 0 6px;letter-spacing:-.02em}
+  header p{color:var(--muted);max-width:640px;margin:0 auto}
+  main{max-width:980px;margin:24px auto 40px;padding:0 20px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  @media(max-width:780px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+  .card h2{font-size:16px;margin:0 0 14px}
+  #drop{border:2px dashed #cfd8d1;border-radius:14px;min-height:280px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:.15s;text-align:center;padding:16px;position:relative;overflow:hidden}
+  #drop.hover{border-color:var(--accent);background:var(--accent-soft)}
+  #drop img{max-width:100%;max-height:260px;border-radius:10px;display:none}
+  #drop .hint{color:var(--muted);font-size:14px}
+  #drop .big{font-size:42px}
+  button{font:inherit;border:0;border-radius:10px;padding:11px 18px;font-weight:600;cursor:pointer}
+  .primary{background:var(--accent);color:#fff;width:100%;margin-top:14px}
+  .primary:disabled{opacity:.5;cursor:not-allowed}
+  .ghost{background:transparent;color:var(--muted);text-decoration:underline;padding:6px}
+  #result .empty{color:var(--muted);font-size:14px;min-height:280px;display:flex;align-items:center;justify-content:center;text-align:center}
+  .pred{font-size:28px;font-weight:700;margin:2px 0 2px;letter-spacing:-.01em}
+  .fruit{color:var(--muted);font-size:14px}
+  .conf{font-size:14px;margin:10px 0 18px}
+  .conf b{color:var(--accent)}
+  .bar{margin:10px 0}
+  .bar .row{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
+  .bar .track{height:10px;background:#eef0ec;border-radius:999px;overflow:hidden}
+  .bar .fill{height:100%;background:var(--accent);border-radius:999px;width:0;transition:width .6s ease}
+  .bar:not(:first-child) .fill{background:#9cc3a9}
+  .low{margin-top:14px;font-size:13px;color:var(--warn);background:#fbf1e6;border-radius:10px;padding:10px 12px;display:none}
+  .meta{font-size:12px;color:var(--muted);margin-top:14px}
+  .reject{display:none;background:#fdecea;border:1px solid #f3c2bc;color:#8a2a1e;border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  .reject .t{font-size:20px;font-weight:700;margin-bottom:4px}
+  .reject p{margin:4px 0 0;font-size:14px}
+  #out.rejected .pred,#out.rejected .fruit,#out.rejected .conf{display:none}
+  #out.rejected .fill{background:#d9a8a1 !important}
+  .guess{display:none;font-size:13px;color:var(--muted);margin:6px 0 2px}
+  #out.rejected .guess{display:block}
+  .wide{grid-column:1/-1}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:#fbfaf7}
+  .chip.apple{border-color:#f0c9c4}.chip.pear{border-color:#d9e4b3}.chip.grape{border-color:#d6c8ea}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  @media(max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}}
+  .stat{background:#fbfaf7;border:1px solid var(--line);border-radius:12px;padding:12px}
+  .stat .v{font-size:22px;font-weight:700}
+  .stat .k{font-size:12px;color:var(--muted)}
+  #status{font-size:13px;color:var(--muted);margin-top:10px;min-height:18px;text-align:center}
+  .spinner{display:inline-block;width:14px;height:14px;border:2px solid #cfd8d1;border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  footer{text-align:center;color:var(--muted);font-size:13px;padding:0 20px 40px}
+</style>
+</head>
+<body>
+<header>
+  <span class="tag">ML &amp; ANN Final Project</span>
+  <h1>🍎 Fruit Variety Classifier</h1>
+  <p>Upload a photo of an apple, pear or grape — a CNN trained on Fruits-360 predicts which of 26 varieties it is.</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>1 · Upload an image</h2>
+    <div id="drop" tabindex="0" role="button" aria-label="Upload image">
+      <div class="big">📷</div>
+      <div><b>Click</b> or <b>drag &amp; drop</b> an image</div>
+      <div class="hint">JPG / PNG · up to 8 MB · single fruit, plain background works best</div>
+      <img id="preview" alt="Preview">
+    </div>
+    <input id="file" type="file" accept="image/*" hidden>
+    <button id="go" class="primary" disabled>Predict variety</button>
+    <div id="status"></div>
+  </section>
+
+  <section class="card" id="result">
+    <h2>2 · Prediction</h2>
+    <div class="empty" id="empty">Result will appear here.</div>
+    <div id="out" style="display:none">
+      <div class="reject" id="reject">
+        <div class="t">🚫 Not a supported fruit</div>
+        <p id="reject-msg">This doesn't look like one of the 26 supported apple / pear / grape varieties.</p>
+        <p>Try a single apple, pear or grape on a plain (preferably white) background.</p>
+      </div>
+      <div class="fruit" id="fruit"></div>
+      <div class="pred" id="pred"></div>
+      <div class="conf">Confidence: <b id="conf"></b></div>
+      <div class="guess">Closest guesses (not reliable):</div>
+      <div id="bars"></div>
+      <div class="low" id="low">⚠️ Low confidence — the model was trained on single fruits on a white background (Fruits-360). Real-world photos with busy backgrounds may be misclassified.</div>
+      <div class="meta" id="meta"></div>
+      <button class="ghost" id="again">Try another image</button>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>Model</h2>
+    <div class="stats">
+      <div class="stat"><div class="v" id="s-model">—</div><div class="k">Architecture</div></div>
+      <div class="stat"><div class="v" id="s-acc">—</div><div class="k">Test accuracy</div></div>
+      <div class="stat"><div class="v" id="s-cls">—</div><div class="k">Varieties</div></div>
+      <div class="stat"><div class="v">100×100</div><div class="k">Input size (RGB)</div></div>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>Supported varieties</h2>
+    <div class="chips" id="chips"></div>
+  </section>
+</main>
+
+<footer>Base paper: Mureșan &amp; Oltean, “Fruit recognition from images using deep learning”, Acta Univ. Sapientiae, Informatica, 2018 · Dataset: Fruits-360</footer>
+
+<script>
+const API = "";   // একই server থেকে serve হলে খালি রাখো; অন্য সাইট থেকে কল করলে Render URL বসাও
+const $ = id => document.getElementById(id);
+const drop = $("drop"), fileIn = $("file"), preview = $("preview"), go = $("go"), status = $("status");
+let chosen = null;
+
+function setStatus(html){ status.innerHTML = html; }
+function pickFile(f){
+  if(!f || !f.type.startsWith("image/")){ setStatus("Please choose an image file."); return; }
+  if(f.size > 8*1024*1024){ setStatus("Image is larger than 8 MB."); return; }
+  chosen = f;
+  preview.src = URL.createObjectURL(f); preview.style.display = "block";
+  [...drop.children].forEach(c => { if(c !== preview) c.style.display = "none"; });
+  go.disabled = false; setStatus("");
+}
+drop.onclick = () => fileIn.click();
+drop.onkeydown = e => { if(e.key === "Enter" || e.key === " ") fileIn.click(); };
+fileIn.onchange = e => pickFile(e.target.files[0]);
+["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("hover"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("hover"); }));
+drop.addEventListener("drop", e => pickFile(e.dataTransfer.files[0]));
+
+go.onclick = async () => {
+  if(!chosen) return;
+  go.disabled = true;
+  const slow = setTimeout(() => setStatus('<span class="spinner"></span>Server is waking up (free hosting) — this can take up to a minute…'), 4000);
+  setStatus('<span class="spinner"></span>Predicting…');
+  try{
+    const fd = new FormData(); fd.append("file", chosen);
+    const r = await fetch(API + "/predict", { method:"POST", body:fd });
+    const data = await r.json();
+    if(!r.ok) throw new Error(data.detail || "Request failed");
+    show(data); setStatus("");
+  }catch(err){ setStatus("❌ " + err.message); }
+  finally{ clearTimeout(slow); go.disabled = false; }
+};
+
+function show(d){
+  $("empty").style.display = "none"; $("out").style.display = "block";
+  const ok = d.supported !== false;
+  $("out").classList.toggle("rejected", !ok);
+  $("reject").style.display = ok ? "none" : "block";
+  if(!ok && d.message) $("reject-msg").textContent = d.message;
+  $("fruit").textContent = d.fruit;
+  $("pred").textContent = d.prediction;
+  $("conf").textContent = (d.confidence*100).toFixed(1) + "%";
+  $("bars").innerHTML = d.top3.map(t => `
+    <div class="bar"><div class="row"><span>${t.label}</span><span>${(t.confidence*100).toFixed(1)}%</span></div>
+    <div class="track"><div class="fill" data-w="${(t.confidence*100).toFixed(1)}"></div></div></div>`).join("");
+  requestAnimationFrame(() => document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.w + "%"));
+  $("low").style.display = ok && d.confidence < 0.6 ? "block" : "none";
+  $("meta").textContent = `Inference time: ${d.inference_ms} ms` +
+    (d.ood_score != null ? ` · Unknown-image score: ${d.ood_score} (limit ${d.ood_threshold})` : "");
+}
+$("again").onclick = () => { fileIn.value = ""; fileIn.click(); };
+
+fetch(API + "/info").then(r => r.json()).then(i => {
+  $("s-model").textContent = i.model.replace("_"," ");
+  $("s-acc").textContent = i.test_accuracy != null ? i.test_accuracy + "%" : "—";
+  $("s-cls").textContent = i.num_classes;
+  $("chips").innerHTML = i.classes.map(c => `<span class="chip ${c.split(" ")[0].toLowerCase()}">${c}</span>`).join("");
+}).catch(() => {});
+</script>
+</body>
+</html>
