@@ -44,9 +44,7 @@
   .reject .t{font-size:20px;font-weight:700;margin-bottom:4px}
   .reject p{margin:4px 0 0;font-size:14px}
   #out.rejected .pred,#out.rejected .fruit,#out.rejected .conf{display:none}
-  #out.rejected .fill{background:#d9a8a1 !important}
-  .guess{display:none;font-size:13px;color:var(--muted);margin:6px 0 2px}
-  #out.rejected .guess{display:block}
+  #out.rejected #bars,#out.rejected .low{display:none}
   .wide{grid-column:1/-1}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
   .chip{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:#fbfaf7}
@@ -95,7 +93,6 @@
       <div class="fruit" id="fruit"></div>
       <div class="pred" id="pred"></div>
       <div class="conf">Confidence: <b id="conf"></b></div>
-      <div class="guess">Closest guesses (not reliable):</div>
       <div id="bars"></div>
       <div class="low" id="low">⚠️ Low confidence — the model was trained on single fruits on a white background (Fruits-360). Real-world photos with busy backgrounds may be misclassified.</div>
       <div class="meta" id="meta"></div>
@@ -167,13 +164,14 @@ function show(d){
   $("fruit").textContent = d.fruit;
   $("pred").textContent = d.prediction;
   $("conf").textContent = (d.confidence*100).toFixed(1) + "%";
-  $("bars").innerHTML = d.top3.map(t => `
+  $("bars").innerHTML = !ok ? "" : d.top3.map(t => `
     <div class="bar"><div class="row"><span>${t.label}</span><span>${(t.confidence*100).toFixed(1)}%</span></div>
     <div class="track"><div class="fill" data-w="${(t.confidence*100).toFixed(1)}"></div></div></div>`).join("");
   requestAnimationFrame(() => document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.w + "%"));
   $("low").style.display = ok && d.confidence < 0.6 ? "block" : "none";
   $("meta").textContent = `Inference time: ${d.inference_ms} ms` +
-    (d.ood_score != null ? ` · Unknown-image score: ${d.ood_score} (limit ${d.ood_threshold})` : "");
+    (d.ood_score != null ? ` · Unknown-image score: ${d.ood_score} (limit ${d.ood_threshold})` : "") +
+    (d.background_white != null ? ` · White background: ${Math.round(d.background_white*100)}% (min 30%)` : "");
 }
 $("again").onclick = () => { fileIn.value = ""; fileIn.click(); };
 
